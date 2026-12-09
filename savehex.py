@@ -209,11 +209,14 @@ class SaveHexApp(tk.Tk):
         ttk.Button(actions, text="Add game", style="Accent.TButton", command=self.add_game).pack(side="left")
         ttk.Button(actions, text="Link save files", command=self.link_game_saves).pack(side="left", padx=8)
         ttk.Button(actions, text="Remove game", command=self.remove_game).pack(side="left")
+        ttk.Button(actions, text="Set cover image", command=self.set_game_cover).pack(side="left", padx=8)
+        ttk.Button(actions, text="Remove cover", command=self.remove_game_cover).pack(side="left")
+        self.game_cover_images = {}
         self.game_tree = ttk.Treeview(tab, columns=("saves", "notes"), show="tree headings", height=12)
         self.game_tree.heading("#0", text="Game")
         self.game_tree.heading("saves", text="Linked saves")
         self.game_tree.heading("notes", text="Notes")
-        self.game_tree.column("#0", width=260)
+        self.game_tree.column("#0", width=320)
         self.game_tree.column("saves", width=110, anchor="center")
         self.game_tree.column("notes", width=430)
         self.game_tree.pack(fill="both", expand=True)
@@ -228,8 +231,56 @@ class SaveHexApp(tk.Tk):
         for item in self.game_tree.get_children():
             self.game_tree.delete(item)
         for index, game in enumerate(self.games):
+            image = self.load_game_cover(game.get("cover"))
+            if image is not None:
+                self.game_cover_images[index] = image
             self.game_tree.insert("", tk.END, iid=str(index), text=game.get("name", "Unnamed game"),
+                                  image=image if image is not None else "",
                                   values=(len(game.get("saves", [])), game.get("notes", "")))
+
+    def load_game_cover(self, raw_path):
+        if not raw_path:
+            return None
+        path = Path(raw_path)
+        if not path.is_file():
+            return None
+        try:
+            image = tk.PhotoImage(file=str(path))
+            width, height = image.width(), image.height()
+            scale = max(1, (width + 79) // 80, (height + 59) // 60)
+            if scale > 1:
+                image = image.subsample(scale, scale)
+            return image
+        except (tk.TclError, OSError):
+            return None
+
+    def set_game_cover(self):
+        index = self.selected_game_index()
+        if index is None:
+            return
+        selected = filedialog.askopenfilename(
+            title="Choose a game cover image",
+            filetypes=[("PNG and GIF images", "*.png *.gif"), ("PNG images", "*.png"), ("GIF images", "*.gif")]
+        )
+        if not selected:
+            return
+        image = self.load_game_cover(selected)
+        if image is None:
+            messagebox.showerror("Game cover", "That image could not be opened. Please choose a PNG or GIF image.")
+            return
+        self.games[index]["cover"] = selected
+        self.write_games()
+        self.refresh_games()
+        self.refresh_dashboard()
+
+    def remove_game_cover(self):
+        index = self.selected_game_index()
+        if index is None:
+            return
+        self.games[index].pop("cover", None)
+        self.write_games()
+        self.refresh_games()
+        self.refresh_dashboard()
 
     def add_game(self):
         dialog = tk.Toplevel(self)
@@ -298,7 +349,15 @@ class SaveHexApp(tk.Tk):
         window.minsize(650, 360)
         frame = ttk.Frame(window, padding=18)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=game.get("name", "Game profile"), style="Title.TLabel").pack(anchor="w")
+        cover = self.load_game_cover(game.get("cover"))
+        if cover is not None:
+            cover_header = ttk.Frame(frame, style="Panel.TFrame", padding=10)
+            cover_header.pack(fill="x", pady=(0, 10))
+            ttk.Label(cover_header, image=cover, background="#15101F").pack(side="left", padx=(0, 12))
+            ttk.Label(cover_header, text=game.get("name", "Game profile"), style="Title.TLabel").pack(side="left")
+            window.game_cover_image = cover
+        else:
+            ttk.Label(frame, text=game.get("name", "Game profile"), style="Title.TLabel").pack(anchor="w")
         ttk.Label(frame, text="Linked save files • original files are never changed by these actions", style="Sub.TLabel").pack(anchor="w", pady=(3, 12))
         tree = ttk.Treeview(frame, columns=("size", "modified", "status"), show="tree headings")
         tree.heading("#0", text="Save file")

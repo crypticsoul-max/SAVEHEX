@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 import tkinter as tk
@@ -57,14 +58,17 @@ class SaveHexApp(tk.Tk):
         self.outfit_tab = ttk.Frame(self.tabs, padding=16)
         self.games_tab = ttk.Frame(self.tabs, padding=16)
         self.hex_tab = ttk.Frame(self.tabs, padding=16)
+        self.analyzer_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.files_tab, text="Save Manager")
         self.tabs.add(self.games_tab, text="Game Library")
         self.tabs.add(self.outfit_tab, text="Outfit Maker")
         self.tabs.add(self.hex_tab, text="Advanced Hex Editor")
+        self.tabs.add(self.analyzer_tab, text="Save Analyzer")
         self.build_files_tab()
         self.build_games_tab()
         self.build_outfit_tab()
         self.build_hex_tab()
+        self.build_analyzer_tab()
         ttk.Label(root, text="Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
 
     def build_files_tab(self):
@@ -322,6 +326,77 @@ class SaveHexApp(tk.Tk):
         ttk.Button(buttons, text="Delete selected", command=self.delete_selected_preset).pack(side="left", padx=8)
         ttk.Label(right, text="Presets are stored in Documents/SAVEHEX/outfit_presets.json", style="Sub.TLabel").pack(anchor="w", pady=(8, 0))
 
+
+
+    def build_analyzer_tab(self):
+        tab = self.analyzer_tab
+        ttk.Label(tab, text="Save Analyzer", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Read-only file inspection: identify basic file properties, byte patterns, and a SHA-256 fingerprint.", style="Sub.TLabel").pack(anchor="w", pady=(3, 12))
+        actions = ttk.Frame(tab)
+        actions.pack(fill="x", pady=(0, 10))
+        ttk.Button(actions, text="Analyze a file", style="Accent.TButton", command=self.analyze_file).pack(side="left")
+        ttk.Button(actions, text="Analyze selected save", command=self.analyze_selected_file).pack(side="left", padx=8)
+        self.analyzer_report = tk.Text(tab, bg="#090c12", fg="#d6e0ef", insertbackground="white", font=("Consolas", 10), relief="flat", padx=12, pady=10, wrap="word")
+        self.analyzer_report.pack(fill="both", expand=True)
+        self.analyzer_report.insert("1.0", "Choose a file to generate a read-only report. No file contents will be changed.")
+        self.analyzer_report.configure(state="disabled")
+
+    def analyze_selected_file(self):
+        path = self.selected_path()
+        if path is not None:
+            self.run_file_analysis(path)
+
+    def analyze_file(self):
+        selected = filedialog.askopenfilename(title="Choose a file to analyze")
+        if selected:
+            self.run_file_analysis(Path(selected))
+
+    def run_file_analysis(self, path):
+        try:
+            stat = path.stat()
+            sample_limit = 1024 * 1024
+            sample = path.read_bytes()[:sample_limit]
+            total = stat.st_size
+            null_count = sample.count(0)
+            printable_count = sum(1 for b in sample if b in (9, 10, 13) or 32 <= b < 127)
+            unique_count = len(set(sample))
+            digest = hashlib.sha256()
+            with path.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            header = " ".join(f"{b:02X}" for b in sample[:32]) or "(empty file)"
+            sample_size = len(sample)
+            printable_pct = (printable_count / sample_size * 100) if sample_size else 0
+            null_pct = (null_count / sample_size * 100) if sample_size else 0
+            classification = "Mostly readable text" if printable_pct >= 80 else "Binary or mixed data"
+            report = (
+                "SAVEHEX FILE ANALYSIS (READ-ONLY)\n"
+                "================================\n\n"
+                f"File: {path.name}\n"
+                f"Location: {path}\n"
+                f"Extension: {path.suffix.lower() or '(none)'}\n"
+                f"File size: {total:,} bytes ({total / 1024:.2f} KB)\n"
+                f"Last modified: {datetime.fromtimestamp(stat.st_mtime).strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+                "BYTE PROFILE (first 1 MB maximum)\n"
+                "---------------------------------\n"
+                f"Analyzed sample: {sample_size:,} bytes\n"
+                f"Unique byte values: {unique_count} / 256\n"
+                f"Zero-byte frequency: {null_pct:.2f}%\n"
+                f"Printable-character frequency: {printable_pct:.2f}%\n"
+                f"Basic classification: {classification}\n\n"
+                f"First 32 bytes: {header}\n\n"
+                f"SHA-256: {digest.hexdigest()}\n\n"
+                "NOTES\n"
+                "-----\n"
+                "This report describes general file properties only. It does not identify or decrypt PS5 save structures, "
+                "verify console signatures, or guarantee that a file can be edited or restored. The source file was not modified."
+            )
+            self.analyzer_report.configure(state="normal")
+            self.analyzer_report.delete("1.0", tk.END)
+            self.analyzer_report.insert("1.0", report)
+            self.analyzer_report.configure(state="disabled")
+        except OSError as exc:
+            messagebox.showerror("Save Analyzer", f"Could not analyze this file: {exc}")
 
     def build_hex_tab(self):
         tab = self.hex_tab

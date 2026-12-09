@@ -103,7 +103,7 @@ class SaveHexApp(tk.Tk):
                 data = json.loads(GAME_FILE.read_text(encoding="utf-8"))
                 return data if isinstance(data, list) else []
         except (OSError, json.JSONDecodeError):
-            messagebox.showwarning("SAVEHEX", "Could not read the game library. A fresh library will be used.")
+            messagebox.showwarning(APP_NAME, "Could not read the game library. A fresh library will be used.")
         return []
 
     def write_games(self):
@@ -201,7 +201,7 @@ class SaveHexApp(tk.Tk):
             return
         game = self.games[index]
         window = tk.Toplevel(self)
-        window.title("SAVEHEX | " + game.get("name", "Game profile"))
+        window.title(f"{APP_NAME} | " + game.get("name", "Game profile"))
         window.geometry("820x480")
         window.minsize(650, 360)
         frame = ttk.Frame(window, padding=18)

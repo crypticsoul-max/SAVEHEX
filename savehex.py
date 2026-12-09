@@ -56,18 +56,21 @@ class SaveHexApp(tk.Tk):
         ttk.Label(header, text="PS5 save toolkit  •  Windows edition", style="Sub.TLabel").pack(anchor="w", pady=(2, 0))
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True)
+        self.dashboard_tab = ttk.Frame(self.tabs, padding=20)
         self.files_tab = ttk.Frame(self.tabs, padding=16)
         self.outfit_tab = ttk.Frame(self.tabs, padding=16)
         self.games_tab = ttk.Frame(self.tabs, padding=16)
         self.hex_tab = ttk.Frame(self.tabs, padding=16)
         self.analyzer_tab = ttk.Frame(self.tabs, padding=16)
         self.compare_tab = ttk.Frame(self.tabs, padding=16)
+        self.tabs.add(self.dashboard_tab, text="Dashboard")
         self.tabs.add(self.files_tab, text="Save Manager")
         self.tabs.add(self.games_tab, text="Game Library")
         self.tabs.add(self.outfit_tab, text="Outfit Maker")
         self.tabs.add(self.hex_tab, text="Advanced Hex Editor")
         self.tabs.add(self.analyzer_tab, text="Save Analyzer")
         self.tabs.add(self.compare_tab, text="Save Compare")
+        self.build_dashboard_tab()
         self.build_files_tab()
         self.build_games_tab()
         self.build_outfit_tab()
@@ -75,6 +78,91 @@ class SaveHexApp(tk.Tk):
         self.build_analyzer_tab()
         self.build_compare_tab()
         ttk.Label(root, text="ENCRYPTED • Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
+
+    def build_dashboard_tab(self):
+        tab = self.dashboard_tab
+        ttk.Label(tab, text="Command Center", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Your PS5 save workspace at a glance.", style="Sub.TLabel").pack(anchor="w", pady=(3, 18))
+
+        cards = ttk.Frame(tab)
+        cards.pack(fill="x", pady=(0, 18))
+        self.dashboard_values = {}
+        card_specs = [
+            ("files", "FILES LOADED"),
+            ("games", "GAMES IN LIBRARY"),
+            ("outfits", "OUTFIT PRESETS"),
+            ("backups", "BACKUPS CREATED"),
+        ]
+        for key, heading in card_specs:
+            card = ttk.Frame(cards, style="Panel.TFrame", padding=14)
+            card.pack(side="left", fill="both", expand=True, padx=(0, 10))
+            ttk.Label(card, text=heading, style="Sub.TLabel").pack(anchor="w")
+            value = ttk.Label(card, text="0", font=("Segoe UI Semibold", 25), background="#15101F", foreground="#CFA8FF")
+            value.pack(anchor="w", pady=(7, 0))
+            self.dashboard_values[key] = value
+
+        lower = ttk.Frame(tab)
+        lower.pack(fill="both", expand=True)
+        activity_panel = ttk.Frame(lower, style="Panel.TFrame", padding=14)
+        activity_panel.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        ttk.Label(activity_panel, text="Recent activity", font=("Segoe UI Semibold", 12), background="#15101F").pack(anchor="w", pady=(0, 8))
+        self.activity_list = tk.Listbox(activity_panel, bg="#08050D", fg="#E8D9F7", selectbackground="#8B3DFF",
+                                        relief="flat", font=("Segoe UI", 9), height=10, activestyle="none")
+        self.activity_list.pack(fill="both", expand=True)
+
+        quick_panel = ttk.Frame(lower, style="Panel.TFrame", padding=14)
+        quick_panel.pack(side="left", fill="y")
+        ttk.Label(quick_panel, text="Quick actions", font=("Segoe UI Semibold", 12), background="#15101F").pack(anchor="w", pady=(0, 10))
+        ttk.Button(quick_panel, text="Import save files", style="Accent.TButton", command=self.import_files).pack(fill="x", pady=4)
+        ttk.Button(quick_panel, text="Open game library", command=lambda: self.tabs.select(self.games_tab)).pack(fill="x", pady=4)
+        ttk.Button(quick_panel, text="Open outfit maker", command=lambda: self.tabs.select(self.outfit_tab)).pack(fill="x", pady=4)
+        ttk.Button(quick_panel, text="Analyze a save", command=lambda: self.tabs.select(self.analyzer_tab)).pack(fill="x", pady=4)
+        ttk.Label(tab, text="ENCRYPTED • Black & purple edition", style="Sub.TLabel").pack(anchor="w", pady=(14, 0))
+        self.refresh_dashboard()
+
+    def refresh_dashboard(self):
+        if not hasattr(self, "dashboard_values"):
+            return
+        backup_count = 0
+        try:
+            backup_count = sum(1 for item in BACKUP_DIR.iterdir() if item.is_file())
+        except OSError:
+            pass
+        counts = {
+            "files": len(self.files),
+            "games": len(self.games),
+            "outfits": len(self.presets),
+            "backups": backup_count,
+        }
+        for key, value in counts.items():
+            self.dashboard_values[key].configure(text=str(value))
+
+        recent = []
+        try:
+            recent.extend((item.stat().st_mtime, f"Backup created • {item.name}") for item in BACKUP_DIR.iterdir() if item.is_file())
+        except OSError:
+            pass
+        for path in self.files:
+            try:
+                if path.is_file():
+                    recent.append((path.stat().st_mtime, f"Save file loaded • {path.name}"))
+            except OSError:
+                pass
+        for game in self.games:
+            for raw in game.get("saves", []):
+                try:
+                    path = Path(raw)
+                    if path.is_file():
+                        recent.append((path.stat().st_mtime, f"{game.get('name', 'Game')} • {path.name}"))
+                except (OSError, TypeError):
+                    pass
+        recent.sort(key=lambda item: item[0], reverse=True)
+        self.activity_list.delete(0, tk.END)
+        if not recent:
+            self.activity_list.insert(tk.END, "No activity yet. Import a save or create a backup to get started.")
+        else:
+            for _, description in recent[:8]:
+                self.activity_list.insert(tk.END, description)
 
     def build_files_tab(self):
         tab = self.files_tab
@@ -168,6 +256,7 @@ class SaveHexApp(tk.Tk):
             self.games.append({"name": name, "notes": notes_var.get().strip(), "saves": []})
             self.write_games()
             self.refresh_games()
+            self.refresh_dashboard()
             dialog.destroy()
         ttk.Button(frame, text="Add to library", style="Accent.TButton", command=save_game).pack(fill="x")
         entry.focus_set()
@@ -194,6 +283,7 @@ class SaveHexApp(tk.Tk):
                 game.setdefault("saves", []).append(path)
         self.write_games()
         self.refresh_games()
+        self.refresh_dashboard()
         messagebox.showinfo("Game Library", "Selected files linked. Files were not moved or modified.")
 
 
@@ -295,6 +385,7 @@ class SaveHexApp(tk.Tk):
             del self.games[index]
             self.write_games()
             self.refresh_games()
+            self.refresh_dashboard()
 
     def build_outfit_tab(self):
         tab = self.outfit_tab
@@ -662,6 +753,7 @@ class SaveHexApp(tk.Tk):
         self.presets.append(preset)
         self.write_presets()
         self.refresh_presets()
+        self.refresh_dashboard()
         self.preset_list.selection_clear(0, tk.END)
         self.preset_list.selection_set(tk.END)
         messagebox.showinfo("Outfit Maker", "Outfit preset saved.")
@@ -689,6 +781,7 @@ class SaveHexApp(tk.Tk):
             del self.presets[index]
             self.write_presets()
             self.refresh_presets()
+            self.refresh_dashboard()
 
     def clear_outfit_fields(self):
         self.outfit_name.set("")
@@ -705,6 +798,7 @@ class SaveHexApp(tk.Tk):
                 stat = path.stat()
                 self.file_tree.insert("", tk.END, iid=str(len(self.files)-1), text=path.name, values=(f"{stat.st_size:,} bytes", datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")))
         if paths:
+            self.refresh_dashboard()
             self.file_tree["show"] = "tree headings"
             self.file_tree.heading("#0", text="File")
 
@@ -743,6 +837,7 @@ class SaveHexApp(tk.Tk):
             stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             target = BACKUP_DIR / f"{path.stem}_{stamp}{path.suffix}.backup"
             shutil.copy2(path, target)
+            self.refresh_dashboard()
             messagebox.showinfo("Backup created", f"Backup saved to:\n{target}")
         except OSError as exc:
             messagebox.showerror("Backup error", str(exc))

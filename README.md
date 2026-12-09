@@ -2,6 +2,9 @@
 
 A Windows desktop toolkit for organizing, inspecting, comparing, and backing up PS5 save files, plus planning GTA outfit presets.
 
+## Appearance
+- Black and deep-purple interface with violet accents and matching selection highlights.
+
 ## Features
 - Import local files and view file size/date.
 - Read-only hexadecimal preview.

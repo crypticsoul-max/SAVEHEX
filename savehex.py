@@ -116,7 +116,7 @@ class SaveHexApp(tk.Tk):
         ttk.Button(quick_panel, text="Import save files", style="Accent.TButton", command=self.import_files).pack(fill="x", pady=4)
         ttk.Button(quick_panel, text="Open game library", command=lambda: self.tabs.select(self.games_tab)).pack(fill="x", pady=4)
         ttk.Button(quick_panel, text="Open outfit maker", command=lambda: self.tabs.select(self.outfit_tab)).pack(fill="x", pady=4)
-        ttk.Button(quick_panel, text="Analyze a save", command=lambda: self.tabs.select(self.analyzer_tab)).pack(fill="x", pady=4)
+        ttk.Button(quick_panel, text="Analyze a save", command=self.analyze_file).pack(fill="x", pady=4)
         ttk.Label(tab, text="ENCRYPTED • Black & purple edition", style="Sub.TLabel").pack(anchor="w", pady=(14, 0))
         self.refresh_dashboard()
 

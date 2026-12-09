@@ -56,12 +56,15 @@ class SaveHexApp(tk.Tk):
         self.files_tab = ttk.Frame(self.tabs, padding=16)
         self.outfit_tab = ttk.Frame(self.tabs, padding=16)
         self.games_tab = ttk.Frame(self.tabs, padding=16)
+        self.hex_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.files_tab, text="Save Manager")
         self.tabs.add(self.games_tab, text="Game Library")
         self.tabs.add(self.outfit_tab, text="Outfit Maker")
+        self.tabs.add(self.hex_tab, text="Advanced Hex Editor")
         self.build_files_tab()
         self.build_games_tab()
         self.build_outfit_tab()
+        self.build_hex_tab()
         ttk.Label(root, text="Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
 
     def build_files_tab(self):
@@ -318,6 +321,136 @@ class SaveHexApp(tk.Tk):
         ttk.Button(buttons, text="Load selected", command=self.load_selected_preset).pack(side="left")
         ttk.Button(buttons, text="Delete selected", command=self.delete_selected_preset).pack(side="left", padx=8)
         ttk.Label(right, text="Presets are stored in Documents/SAVEHEX/outfit_presets.json", style="Sub.TLabel").pack(anchor="w", pady=(8, 0))
+
+
+    def build_hex_tab(self):
+        tab = self.hex_tab
+        ttk.Label(tab, text="Advanced Hex Editor", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Inspect bytes, search hex patterns, and change individual bytes in a separate output copy.", style="Sub.TLabel").pack(anchor="w", pady=(3, 12))
+        toolbar = ttk.Frame(tab)
+        toolbar.pack(fill="x", pady=(0, 10))
+        ttk.Button(toolbar, text="Open file", style="Accent.TButton", command=self.hex_open_file).pack(side="left")
+        self.hex_file_label = ttk.Label(toolbar, text="No file loaded", style="Sub.TLabel")
+        self.hex_file_label.pack(side="left", padx=10)
+        searchbar = ttk.Frame(tab)
+        searchbar.pack(fill="x", pady=(0, 8))
+        ttk.Label(searchbar, text="Find hex bytes").pack(side="left")
+        self.hex_search_var = tk.StringVar()
+        ttk.Entry(searchbar, textvariable=self.hex_search_var, width=24).pack(side="left", padx=6)
+        ttk.Button(searchbar, text="Find first match", command=self.hex_find_pattern).pack(side="left")
+        editbar = ttk.Frame(tab)
+        editbar.pack(fill="x", pady=(0, 10))
+        ttk.Label(editbar, text="Offset (hex)").pack(side="left")
+        self.hex_offset_var = tk.StringVar()
+        ttk.Entry(editbar, textvariable=self.hex_offset_var, width=12).pack(side="left", padx=6)
+        ttk.Label(editbar, text="New byte (00–FF)").pack(side="left", padx=(8, 0))
+        self.hex_byte_var = tk.StringVar()
+        ttk.Entry(editbar, textvariable=self.hex_byte_var, width=8).pack(side="left", padx=6)
+        ttk.Button(editbar, text="Change byte", command=self.hex_change_byte).pack(side="left")
+        ttk.Button(editbar, text="Save as new copy", style="Accent.TButton", command=self.hex_save_copy).pack(side="right")
+        self.hex_status = ttk.Label(tab, text="Open a file to begin. Preview shows the first 4 KB; search scans the full file.", style="Sub.TLabel")
+        self.hex_status.pack(anchor="w", pady=(0, 6))
+        self.hex_editor = tk.Text(tab, bg="#090c12", fg="#a9e6c2", insertbackground="white", font=("Consolas", 9), relief="flat", padx=10, pady=8, wrap="none")
+        self.hex_editor.pack(fill="both", expand=True)
+        self.hex_editor.insert("1.0", "Open a file to display its hex and ASCII view.")
+        self.hex_editor.configure(state="disabled")
+        self.hex_source_path = None
+        self.hex_data = None
+
+    def hex_render(self):
+        if self.hex_data is None:
+            return
+        preview = self.hex_data[:4096]
+        rows = []
+        for offset in range(0, len(preview), 16):
+            chunk = preview[offset:offset + 16]
+            hex_part = " ".join(f"{value:02X}" for value in chunk)
+            ascii_part = "".join(chr(value) if 32 <= value < 127 else "." for value in chunk)
+            rows.append(f"{offset:08X}  {hex_part:<47}  {ascii_part}")
+        if len(self.hex_data) > 4096:
+            rows.append("")
+            rows.append(f"... preview limited to 4 KB; full file is {len(self.hex_data):,} bytes.")
+        self.hex_editor.configure(state="normal")
+        self.hex_editor.delete("1.0", tk.END)
+        self.hex_editor.insert("1.0", "\n".join(rows) or "(empty file)")
+        self.hex_editor.configure(state="disabled")
+
+    def hex_open_file(self):
+        selected = filedialog.askopenfilename(title="Open a file in the hex editor")
+        if not selected:
+            return
+        try:
+            path = Path(selected)
+            data = path.read_bytes()
+            self.hex_source_path = path
+            self.hex_data = bytearray(data)
+            self.hex_file_label.configure(text=path.name)
+            self.hex_status.configure(text=f"Loaded {len(data):,} bytes. Changes remain in memory until you save a separate copy.")
+            self.hex_render()
+        except OSError as exc:
+            messagebox.showerror("Hex Editor", str(exc))
+
+    def hex_find_pattern(self):
+        if self.hex_data is None:
+            messagebox.showinfo("Hex Editor", "Open a file first.")
+            return
+        raw = self.hex_search_var.get().strip()
+        try:
+            pattern = bytes.fromhex(raw)
+        except ValueError:
+            messagebox.showerror("Hex search", "Enter hex bytes separated by spaces, such as DE AD BE EF.")
+            return
+        if not pattern:
+            messagebox.showinfo("Hex search", "Enter a byte pattern to find.")
+            return
+        offset = self.hex_data.find(pattern)
+        if offset < 0:
+            self.hex_status.configure(text="Pattern not found.")
+        else:
+            self.hex_offset_var.set(f"{offset:X}")
+            self.hex_status.configure(text=f"First match found at offset 0x{offset:X} ({offset} decimal).")
+            if offset >= 4096:
+                self.hex_status.configure(text=f"Match at 0x{offset:X}; it is outside the 4 KB preview. You can still edit it using the offset field.")
+
+    def hex_change_byte(self):
+        if self.hex_data is None:
+            messagebox.showinfo("Hex Editor", "Open a file first.")
+            return
+        try:
+            offset = int(self.hex_offset_var.get().strip(), 16)
+            value = int(self.hex_byte_var.get().strip(), 16)
+            if offset < 0 or offset >= len(self.hex_data):
+                raise ValueError("Offset is outside the file.")
+            if value < 0 or value > 255:
+                raise ValueError("A byte must be between 00 and FF.")
+        except ValueError as exc:
+            messagebox.showerror("Hex Editor", f"Check the offset and byte value. {exc}")
+            return
+        self.hex_data[offset] = value
+        self.hex_status.configure(text=f"Changed in memory: offset 0x{offset:X} is now {value:02X}. Save as a new copy to keep it.")
+        self.hex_render()
+
+    def hex_save_copy(self):
+        if self.hex_data is None or self.hex_source_path is None:
+            messagebox.showinfo("Hex Editor", "Open a file first.")
+            return
+        target = filedialog.asksaveasfilename(title="Save edited file as a new copy", initialfile=f"{self.hex_source_path.stem}_edited{self.hex_source_path.suffix}")
+        if not target:
+            return
+        target_path = Path(target)
+        try:
+            if target_path.resolve() == self.hex_source_path.resolve():
+                messagebox.showerror("Hex Editor", "Choose a different filename. The original file cannot be overwritten.")
+                return
+            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            backup = BACKUP_DIR / f"{self.hex_source_path.name}_{stamp}.backup"
+            shutil.copy2(self.hex_source_path, backup)
+            target_path.write_bytes(self.hex_data)
+            self.hex_status.configure(text=f"Saved new copy. Original backup created at {backup}")
+            messagebox.showinfo("Hex Editor", f"Edited copy saved to:\n{target_path}\n\nOriginal backup:\n{backup}\n\nThis does not decrypt or re-sign PS5 saves.")
+        except OSError as exc:
+            messagebox.showerror("Hex Editor", str(exc))
 
     def load_presets(self):
         try:

@@ -355,7 +355,8 @@ class SaveHexApp(tk.Tk):
         try:
             stat = path.stat()
             sample_limit = 1024 * 1024
-            sample = path.read_bytes()[:sample_limit]
+            with path.open("rb") as sample_source:
+                sample = sample_source.read(sample_limit)
             total = stat.st_size
             null_count = sample.count(0)
             printable_count = sum(1 for b in sample if b in (9, 10, 13) or 32 <= b < 127)

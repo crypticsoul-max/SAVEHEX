@@ -476,7 +476,7 @@ class SaveHexApp(tk.Tk):
             null_pct = (null_count / sample_size * 100) if sample_size else 0
             classification = "Mostly readable text" if printable_pct >= 80 else "Binary or mixed data"
             report = (
-                "SAVEHEX FILE ANALYSIS (READ-ONLY)\n"
+                "ENCRYPTED FILE ANALYSIS (READ-ONLY)\n"
                 "================================\n\n"
                 f"File: {path.name}\n"
                 f"Location: {path}\n"
@@ -639,7 +639,7 @@ class SaveHexApp(tk.Tk):
                 data = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
                 return data if isinstance(data, list) else []
         except (OSError, json.JSONDecodeError):
-            messagebox.showwarning("SAVEHEX", "Could not read the outfit preset file. A fresh list will be used.")
+            messagebox.showwarning("ENCRYPTED", "Could not read the outfit preset file. A fresh list will be used.")
         return []
 
     def write_presets(self):

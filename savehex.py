@@ -1,0 +1,245 @@
+import json
+import shutil
+import tkinter as tk
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+APP_NAME = "SAVEHEX"
+DATA_DIR = Path.home() / "Documents" / "SAVEHEX"
+BACKUP_DIR = DATA_DIR / "Backups"
+PRESET_FILE = DATA_DIR / "outfit_presets.json"
+CATEGORIES = ["Top", "Outerwear", "Pants", "Shoes", "Headwear", "Mask", "Gloves", "Accessories", "Eyewear", "Other"]
+
+class SaveHexApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("SAVEHEX | PS5 Save Toolkit")
+        self.geometry("1040x700")
+        self.minsize(850, 580)
+        self.configure(bg="#10131a")
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        self.files = []
+        self.presets = self.load_presets()
+        self.setup_style()
+        self.build_ui()
+
+    def setup_style(self):
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("TFrame", background="#10131a")
+        style.configure("Panel.TFrame", background="#191f2b")
+        style.configure("TLabel", background="#10131a", foreground="#e8edf7", font=("Segoe UI", 10))
+        style.configure("Title.TLabel", font=("Segoe UI Semibold", 22), foreground="#ffffff")
+        style.configure("Sub.TLabel", foreground="#9ba8bd")
+        style.configure("TButton", font=("Segoe UI Semibold", 10), padding=8)
+        style.configure("Accent.TButton", background="#7357e8", foreground="white")
+        style.map("Accent.TButton", background=[("active", "#846df0")])
+        style.configure("TNotebook", background="#10131a", borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(18, 10), background="#202838", foreground="#cbd5e5")
+        style.map("TNotebook.Tab", background=[("selected", "#7357e8")], foreground=[("selected", "white")])
+        style.configure("Treeview", background="#191f2b", foreground="#e8edf7", fieldbackground="#191f2b", rowheight=28)
+        style.configure("Treeview.Heading", background="#252e3e", foreground="#ffffff", font=("Segoe UI Semibold", 9))
+
+    def build_ui(self):
+        root = ttk.Frame(self, padding=22)
+        root.pack(fill="both", expand=True)
+        header = ttk.Frame(root)
+        header.pack(fill="x", pady=(0, 18))
+        ttk.Label(header, text="SAVEHEX", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text="PS5 save toolkit  •  Windows edition", style="Sub.TLabel").pack(anchor="w", pady=(2, 0))
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True)
+        self.files_tab = ttk.Frame(self.tabs, padding=16)
+        self.outfit_tab = ttk.Frame(self.tabs, padding=16)
+        self.tabs.add(self.files_tab, text="Save Manager")
+        self.tabs.add(self.outfit_tab, text="Outfit Maker")
+        self.build_files_tab()
+        self.build_outfit_tab()
+        ttk.Label(root, text="Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
+
+    def build_files_tab(self):
+        tab = self.files_tab
+        ttk.Label(tab, text="Save File Manager", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Import a file to inspect its size and preview its first bytes.", style="Sub.TLabel").pack(anchor="w", pady=(3, 14))
+        actions = ttk.Frame(tab)
+        actions.pack(fill="x", pady=(0, 12))
+        ttk.Button(actions, text="Import save file", style="Accent.TButton", command=self.import_files).pack(side="left")
+        ttk.Button(actions, text="Create backup", command=self.backup_selected).pack(side="left", padx=8)
+        ttk.Button(actions, text="Export copy", command=self.export_selected).pack(side="left")
+        self.file_tree = ttk.Treeview(tab, columns=("size", "modified"), show="headings", height=7)
+        self.file_tree.heading("size", text="Size")
+        self.file_tree.heading("modified", text="Last modified")
+        self.file_tree.column("size", width=120)
+        self.file_tree.column("modified", width=190)
+        self.file_tree.pack(fill="x")
+        self.file_tree.bind("<<TreeviewSelect>>", self.preview_selected)
+        ttk.Label(tab, text="Read-only hex preview", style="Sub.TLabel").pack(anchor="w", pady=(16, 6))
+        self.hex_text = tk.Text(tab, height=12, bg="#090c12", fg="#a9e6c2", insertbackground="white", font=("Consolas", 10), relief="flat", padx=12, pady=10)
+        self.hex_text.pack(fill="both", expand=True)
+        self.hex_text.insert("1.0", "Import a file to see a read-only preview.")
+        self.hex_text.configure(state="disabled")
+
+    def build_outfit_tab(self):
+        tab = self.outfit_tab
+        ttk.Label(tab, text="GTA Outfit Preset Maker", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Plan and save outfit combinations locally. Presets do not inject items into GTA or edit console saves.", style="Sub.TLabel").pack(anchor="w", pady=(3, 14))
+        body = ttk.Frame(tab)
+        body.pack(fill="both", expand=True)
+        left = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        left.pack(side="left", fill="y", padx=(0, 14))
+        right = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        right.pack(side="left", fill="both", expand=True)
+        ttk.Label(left, text="Outfit details").pack(anchor="w", pady=(0, 8))
+        ttk.Label(left, text="Preset name").pack(anchor="w")
+        self.outfit_name = tk.StringVar()
+        ttk.Entry(left, textvariable=self.outfit_name, width=30).pack(fill="x", pady=(3, 10))
+        self.category_vars = {}
+        for category in CATEGORIES:
+            ttk.Label(left, text=category).pack(anchor="w")
+            var = tk.StringVar()
+            self.category_vars[category] = var
+            ttk.Entry(left, textvariable=var, width=30).pack(fill="x", pady=(2, 7))
+        ttk.Label(left, text="Notes").pack(anchor="w")
+        self.notes = tk.Text(left, width=30, height=4, bg="#090c12", fg="#e8edf7", insertbackground="white", relief="flat")
+        self.notes.pack(fill="x", pady=(3, 10))
+        ttk.Button(left, text="Save outfit preset", style="Accent.TButton", command=self.save_preset).pack(fill="x")
+        ttk.Button(left, text="Clear fields", command=self.clear_outfit_fields).pack(fill="x", pady=(7, 0))
+        ttk.Label(right, text="Saved presets").pack(anchor="w", pady=(0, 8))
+        self.preset_list = tk.Listbox(right, bg="#090c12", fg="#e8edf7", selectbackground="#7357e8", relief="flat", font=("Segoe UI", 10), height=9)
+        self.preset_list.pack(fill="x")
+        self.refresh_presets()
+        buttons = ttk.Frame(right, style="Panel.TFrame")
+        buttons.pack(fill="x", pady=10)
+        ttk.Button(buttons, text="Load selected", command=self.load_selected_preset).pack(side="left")
+        ttk.Button(buttons, text="Delete selected", command=self.delete_selected_preset).pack(side="left", padx=8)
+        ttk.Label(right, text="Presets are stored in Documents/SAVEHEX/outfit_presets.json", style="Sub.TLabel").pack(anchor="w", pady=(8, 0))
+
+    def load_presets(self):
+        try:
+            if PRESET_FILE.exists():
+                data = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+                return data if isinstance(data, list) else []
+        except (OSError, json.JSONDecodeError):
+            messagebox.showwarning("SAVEHEX", "Could not read the outfit preset file. A fresh list will be used.")
+        return []
+
+    def write_presets(self):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        PRESET_FILE.write_text(json.dumps(self.presets, indent=2), encoding="utf-8")
+
+    def refresh_presets(self):
+        self.preset_list.delete(0, tk.END)
+        for preset in self.presets:
+            self.preset_list.insert(tk.END, preset.get("name", "Unnamed outfit"))
+
+    def save_preset(self):
+        name = self.outfit_name.get().strip()
+        if not name:
+            messagebox.showinfo("Outfit Maker", "Enter an outfit name first.")
+            return
+        preset = {"name": name, "items": {k: v.get().strip() for k, v in self.category_vars.items()}, "notes": self.notes.get("1.0", tk.END).strip()}
+        self.presets.append(preset)
+        self.write_presets()
+        self.refresh_presets()
+        self.preset_list.selection_clear(0, tk.END)
+        self.preset_list.selection_set(tk.END)
+        messagebox.showinfo("Outfit Maker", "Outfit preset saved.")
+
+    def load_selected_preset(self):
+        selection = self.preset_list.curselection()
+        if not selection:
+            messagebox.showinfo("Outfit Maker", "Choose a preset first.")
+            return
+        preset = self.presets[selection[0]]
+        self.outfit_name.set(preset.get("name", ""))
+        items = preset.get("items", {})
+        for category, var in self.category_vars.items():
+            var.set(items.get(category, ""))
+        self.notes.delete("1.0", tk.END)
+        self.notes.insert("1.0", preset.get("notes", ""))
+
+    def delete_selected_preset(self):
+        selection = self.preset_list.curselection()
+        if not selection:
+            messagebox.showinfo("Outfit Maker", "Choose a preset first.")
+            return
+        index = selection[0]
+        if messagebox.askyesno("Delete preset", "Delete the selected outfit preset?"):
+            del self.presets[index]
+            self.write_presets()
+            self.refresh_presets()
+
+    def clear_outfit_fields(self):
+        self.outfit_name.set("")
+        for var in self.category_vars.values():
+            var.set("")
+        self.notes.delete("1.0", tk.END)
+
+    def import_files(self):
+        paths = filedialog.askopenfilenames(title="Select save files")
+        for item in paths:
+            path = Path(item)
+            if path not in self.files:
+                self.files.append(path)
+                stat = path.stat()
+                self.file_tree.insert("", tk.END, iid=str(len(self.files)-1), text=path.name, values=(f"{stat.st_size:,} bytes", datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")))
+        if paths:
+            self.file_tree["show"] = "tree headings"
+            self.file_tree.heading("#0", text="File")
+
+    def selected_path(self):
+        selection = self.file_tree.selection()
+        if not selection:
+            messagebox.showinfo("Save Manager", "Select a file first.")
+            return None
+        return self.files[int(selection[0])]
+
+    def preview_selected(self, _event=None):
+        path = self.selected_path()
+        if path is None:
+            return
+        try:
+            data = path.read_bytes()[:256]
+            lines = []
+            for offset in range(0, len(data), 16):
+                chunk = data[offset:offset+16]
+                hex_part = " ".join(f"{b:02X}" for b in chunk)
+                ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                lines.append(f"{offset:08X}  {hex_part:<47}  {ascii_part}")
+            self.hex_text.configure(state="normal")
+            self.hex_text.delete("1.0", tk.END)
+            self.hex_text.insert("1.0", "\n".join(lines) or "(empty file)")
+            self.hex_text.configure(state="disabled")
+        except OSError as exc:
+            messagebox.showerror("Preview error", str(exc))
+
+    def backup_selected(self):
+        path = self.selected_path()
+        if path is None:
+            return
+        try:
+            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            target = BACKUP_DIR / f"{path.stem}_{stamp}{path.suffix}.backup"
+            shutil.copy2(path, target)
+            messagebox.showinfo("Backup created", f"Backup saved to:\n{target}")
+        except OSError as exc:
+            messagebox.showerror("Backup error", str(exc))
+
+    def export_selected(self):
+        path = self.selected_path()
+        if path is None:
+            return
+        target = filedialog.asksaveasfilename(initialfile=path.name, title="Export a copy")
+        if not target:
+            return
+        try:
+            shutil.copy2(path, target)
+            messagebox.showinfo("Export complete", f"Copy exported to:\n{target}")
+        except OSError as exc:
+            messagebox.showerror("Export error", str(exc))
+
+if __name__ == "__main__":
+    SaveHexApp().mainloop()

@@ -9,6 +9,7 @@ APP_NAME = "SAVEHEX"
 DATA_DIR = Path.home() / "Documents" / "SAVEHEX"
 BACKUP_DIR = DATA_DIR / "Backups"
 PRESET_FILE = DATA_DIR / "outfit_presets.json"
+GAME_FILE = DATA_DIR / "game_library.json"
 CATEGORIES = ["Top", "Outerwear", "Pants", "Shoes", "Headwear", "Mask", "Gloves", "Accessories", "Eyewear", "Other"]
 
 class SaveHexApp(tk.Tk):
@@ -21,6 +22,7 @@ class SaveHexApp(tk.Tk):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         self.files = []
+        self.games = self.load_games()
         self.presets = self.load_presets()
         self.setup_style()
         self.build_ui()
@@ -53,9 +55,12 @@ class SaveHexApp(tk.Tk):
         self.tabs.pack(fill="both", expand=True)
         self.files_tab = ttk.Frame(self.tabs, padding=16)
         self.outfit_tab = ttk.Frame(self.tabs, padding=16)
+        self.games_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.files_tab, text="Save Manager")
+        self.tabs.add(self.games_tab, text="Game Library")
         self.tabs.add(self.outfit_tab, text="Outfit Maker")
         self.build_files_tab()
+        self.build_games_tab()
         self.build_outfit_tab()
         ttk.Label(root, text="Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
 
@@ -80,6 +85,112 @@ class SaveHexApp(tk.Tk):
         self.hex_text.pack(fill="both", expand=True)
         self.hex_text.insert("1.0", "Import a file to see a read-only preview.")
         self.hex_text.configure(state="disabled")
+
+
+    def load_games(self):
+        try:
+            if GAME_FILE.exists():
+                data = json.loads(GAME_FILE.read_text(encoding="utf-8"))
+                return data if isinstance(data, list) else []
+        except (OSError, json.JSONDecodeError):
+            messagebox.showwarning("SAVEHEX", "Could not read the game library. A fresh library will be used.")
+        return []
+
+    def write_games(self):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        GAME_FILE.write_text(json.dumps(self.games, indent=2), encoding="utf-8")
+
+    def build_games_tab(self):
+        tab = self.games_tab
+        ttk.Label(tab, text="PS5 Game Library", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Organize games and link save files without moving or changing them.", style="Sub.TLabel").pack(anchor="w", pady=(3, 14))
+        actions = ttk.Frame(tab)
+        actions.pack(fill="x", pady=(0, 12))
+        ttk.Button(actions, text="Add game", style="Accent.TButton", command=self.add_game).pack(side="left")
+        ttk.Button(actions, text="Link save files", command=self.link_game_saves).pack(side="left", padx=8)
+        ttk.Button(actions, text="Remove game", command=self.remove_game).pack(side="left")
+        self.game_tree = ttk.Treeview(tab, columns=("saves", "notes"), show="tree headings", height=12)
+        self.game_tree.heading("#0", text="Game")
+        self.game_tree.heading("saves", text="Linked saves")
+        self.game_tree.heading("notes", text="Notes")
+        self.game_tree.column("#0", width=260)
+        self.game_tree.column("saves", width=110, anchor="center")
+        self.game_tree.column("notes", width=430)
+        self.game_tree.pack(fill="both", expand=True)
+        self.refresh_games()
+        ttk.Label(tab, text="Saved locally in Documents/SAVEHEX/game_library.json.", style="Sub.TLabel").pack(anchor="w", pady=(10, 0))
+
+    def refresh_games(self):
+        if not hasattr(self, "game_tree"):
+            return
+        for item in self.game_tree.get_children():
+            self.game_tree.delete(item)
+        for index, game in enumerate(self.games):
+            self.game_tree.insert("", tk.END, iid=str(index), text=game.get("name", "Unnamed game"),
+                                  values=(len(game.get("saves", [])), game.get("notes", "")))
+
+    def add_game(self):
+        dialog = tk.Toplevel(self)
+        dialog.title("Add game")
+        dialog.transient(self)
+        dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Game title").pack(anchor="w")
+        name_var = tk.StringVar()
+        entry = ttk.Entry(frame, textvariable=name_var, width=42)
+        entry.pack(fill="x", pady=(3, 10))
+        ttk.Label(frame, text="Notes (optional)").pack(anchor="w")
+        notes_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=notes_var, width=42).pack(fill="x", pady=(3, 12))
+        def save_game():
+            name = name_var.get().strip()
+            if not name:
+                messagebox.showinfo("Game Library", "Enter a game title.", parent=dialog)
+                return
+            if any(g.get("name", "").casefold() == name.casefold() for g in self.games):
+                messagebox.showinfo("Game Library", "That game is already in your library.", parent=dialog)
+                return
+            self.games.append({"name": name, "notes": notes_var.get().strip(), "saves": []})
+            self.write_games()
+            self.refresh_games()
+            dialog.destroy()
+        ttk.Button(frame, text="Add to library", style="Accent.TButton", command=save_game).pack(fill="x")
+        entry.focus_set()
+        dialog.bind("<Return>", lambda event: save_game())
+
+    def selected_game_index(self):
+        selection = self.game_tree.selection()
+        if not selection:
+            messagebox.showinfo("Game Library", "Select a game first.")
+            return None
+        return int(selection[0])
+
+    def link_game_saves(self):
+        index = self.selected_game_index()
+        if index is None:
+            return
+        paths = filedialog.askopenfilenames(title="Choose save files to link")
+        if not paths:
+            return
+        game = self.games[index]
+        existing = set(game.get("saves", []))
+        for path in paths:
+            if path not in existing:
+                game.setdefault("saves", []).append(path)
+        self.write_games()
+        self.refresh_games()
+        messagebox.showinfo("Game Library", "Selected files linked. Files were not moved or modified.")
+
+    def remove_game(self):
+        index = self.selected_game_index()
+        if index is None:
+            return
+        game = self.games[index]
+        if messagebox.askyesno("Remove game", "Remove this game from the library? Files on disk will not be deleted."):
+            del self.games[index]
+            self.write_games()
+            self.refresh_games()
 
     def build_outfit_tab(self):
         tab = self.outfit_tab

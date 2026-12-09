@@ -117,6 +117,8 @@ class SaveHexApp(tk.Tk):
         self.game_tree.column("saves", width=110, anchor="center")
         self.game_tree.column("notes", width=430)
         self.game_tree.pack(fill="both", expand=True)
+        self.game_tree.bind("<Double-1>", lambda event: self.open_game_profile())
+        ttk.Button(tab, text="Open game profile", style="Accent.TButton", command=self.open_game_profile).pack(anchor="e", pady=(10, 0))
         self.refresh_games()
         ttk.Label(tab, text="Saved locally in Documents/SAVEHEX/game_library.json.", style="Sub.TLabel").pack(anchor="w", pady=(10, 0))
 
@@ -181,6 +183,96 @@ class SaveHexApp(tk.Tk):
         self.write_games()
         self.refresh_games()
         messagebox.showinfo("Game Library", "Selected files linked. Files were not moved or modified.")
+
+
+    def open_game_profile(self):
+        index = self.selected_game_index()
+        if index is None:
+            return
+        game = self.games[index]
+        window = tk.Toplevel(self)
+        window.title("SAVEHEX | " + game.get("name", "Game profile"))
+        window.geometry("820x480")
+        window.minsize(650, 360)
+        frame = ttk.Frame(window, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=game.get("name", "Game profile"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame, text="Linked save files • original files are never changed by these actions", style="Sub.TLabel").pack(anchor="w", pady=(3, 12))
+        tree = ttk.Treeview(frame, columns=("size", "modified", "status"), show="tree headings")
+        tree.heading("#0", text="Save file")
+        tree.heading("size", text="Size")
+        tree.heading("modified", text="Last modified")
+        tree.heading("status", text="Status")
+        tree.column("#0", width=260)
+        tree.column("size", width=110)
+        tree.column("modified", width=160)
+        tree.column("status", width=100)
+        tree.pack(fill="both", expand=True)
+        def refresh():
+            for item in tree.get_children():
+                tree.delete(item)
+            for i, raw in enumerate(game.get("saves", [])):
+                path = Path(raw)
+                if path.is_file():
+                    stat = path.stat()
+                    size = f"{stat.st_size:,} bytes"
+                    modified = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+                    status = "Available"
+                else:
+                    size, modified, status = "—", "—", "Not found"
+                tree.insert("", tk.END, iid=str(i), text=path.name or raw, values=(size, modified, status))
+        def selected_file():
+            choice = tree.selection()
+            if not choice:
+                messagebox.showinfo("Game Profile", "Select a save file first.", parent=window)
+                return None
+            raw = game.get("saves", [])[int(choice[0])]
+            path = Path(raw)
+            if not path.is_file():
+                messagebox.showerror("Game Profile", "That linked file cannot be found. You can unlink it and link the correct file again.", parent=window)
+                return None
+            return path
+        def backup_file():
+            path = selected_file()
+            if path is None:
+                return
+            try:
+                BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                target = BACKUP_DIR / f"{path.stem}_{stamp}{path.suffix}.backup"
+                shutil.copy2(path, target)
+                messagebox.showinfo("Backup created", f"Backup saved to:\n{target}", parent=window)
+            except OSError as exc:
+                messagebox.showerror("Backup error", str(exc), parent=window)
+        def export_file():
+            path = selected_file()
+            if path is None:
+                return
+            target = filedialog.asksaveasfilename(parent=window, initialfile=path.name, title="Export save copy")
+            if not target:
+                return
+            try:
+                shutil.copy2(path, target)
+                messagebox.showinfo("Export complete", f"Copy exported to:\n{target}", parent=window)
+            except OSError as exc:
+                messagebox.showerror("Export error", str(exc), parent=window)
+        def unlink_file():
+            choice = tree.selection()
+            if not choice:
+                messagebox.showinfo("Game Profile", "Select a save file first.", parent=window)
+                return
+            if messagebox.askyesno("Unlink save", "Remove this file from the game profile? The actual file will not be deleted.", parent=window):
+                del game["saves"][int(choice[0])]
+                self.write_games()
+                self.refresh_games()
+                refresh()
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(12, 0))
+        ttk.Button(buttons, text="Create backup", style="Accent.TButton", command=backup_file).pack(side="left")
+        ttk.Button(buttons, text="Export copy", command=export_file).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Unlink file", command=unlink_file).pack(side="left")
+        ttk.Button(buttons, text="Refresh", command=refresh).pack(side="right")
+        refresh()
 
     def remove_game(self):
         index = self.selected_game_index()

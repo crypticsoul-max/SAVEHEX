@@ -6,6 +6,7 @@ A Windows desktop toolkit for organizing, inspecting, comparing, and backing up 
 - Black and deep-purple interface with violet accents and matching selection highlights.
 
 ## Features
+- Dashboard with live counts for loaded files, games, outfit presets, backups, recent file activity, and quick actions.
 - Import local files and view file size/date.
 - Read-only hexadecimal preview.
 - Timestamped backups and separate file exports.

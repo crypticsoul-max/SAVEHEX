@@ -7,6 +7,7 @@ A Windows desktop toolkit for organizing, inspecting, comparing, and backing up 
 
 ## Features
 - Dashboard with live counts for loaded files, games, outfit presets, backups, recent file activity, and quick actions.
+- Add custom PNG/GIF cover images to games; covers appear in the Game Library and game profiles.
 - Import local files and view file size/date.
 - Read-only hexadecimal preview.
 - Timestamped backups and separate file exports.

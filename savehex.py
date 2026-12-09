@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "SAVEHEX"
+APP_NAME = "ENCRYPTED"
 DATA_DIR = Path.home() / "Documents" / "SAVEHEX"
 BACKUP_DIR = DATA_DIR / "Backups"
 PRESET_FILE = DATA_DIR / "outfit_presets.json"
@@ -16,7 +16,7 @@ CATEGORIES = ["Top", "Outerwear", "Pants", "Shoes", "Headwear", "Mask", "Gloves"
 class SaveHexApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("SAVEHEX | PS5 Save Toolkit")
+        self.title(f"{APP_NAME} | PS5 Save Toolkit")
         self.geometry("1040x700")
         self.minsize(850, 580)
         self.configure(bg="#10131a")
@@ -50,7 +50,7 @@ class SaveHexApp(tk.Tk):
         root.pack(fill="both", expand=True)
         header = ttk.Frame(root)
         header.pack(fill="x", pady=(0, 18))
-        ttk.Label(header, text="SAVEHEX", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
         ttk.Label(header, text="PS5 save toolkit  •  Windows edition", style="Sub.TLabel").pack(anchor="w", pady=(2, 0))
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True)
@@ -59,17 +59,20 @@ class SaveHexApp(tk.Tk):
         self.games_tab = ttk.Frame(self.tabs, padding=16)
         self.hex_tab = ttk.Frame(self.tabs, padding=16)
         self.analyzer_tab = ttk.Frame(self.tabs, padding=16)
+        self.compare_tab = ttk.Frame(self.tabs, padding=16)
         self.tabs.add(self.files_tab, text="Save Manager")
         self.tabs.add(self.games_tab, text="Game Library")
         self.tabs.add(self.outfit_tab, text="Outfit Maker")
         self.tabs.add(self.hex_tab, text="Advanced Hex Editor")
         self.tabs.add(self.analyzer_tab, text="Save Analyzer")
+        self.tabs.add(self.compare_tab, text="Save Compare")
         self.build_files_tab()
         self.build_games_tab()
         self.build_outfit_tab()
         self.build_hex_tab()
         self.build_analyzer_tab()
-        ttk.Label(root, text="Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
+        self.build_compare_tab()
+        ttk.Label(root, text="ENCRYPTED • Works on copies. Encrypted or signed PS5 saves may not be editable by this app.", style="Sub.TLabel").pack(anchor="w", pady=(12, 0))
 
     def build_files_tab(self):
         tab = self.files_tab
@@ -327,6 +330,108 @@ class SaveHexApp(tk.Tk):
         ttk.Label(right, text="Presets are stored in Documents/SAVEHEX/outfit_presets.json", style="Sub.TLabel").pack(anchor="w", pady=(8, 0))
 
 
+
+
+    def build_compare_tab(self):
+        tab = self.compare_tab
+        ttk.Label(tab, text="Save Compare", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Compare two files without changing either original. Differences are shown by byte offset.", style="Sub.TLabel").pack(anchor="w", pady=(3, 12))
+        actions = ttk.Frame(tab)
+        actions.pack(fill="x", pady=(0, 10))
+        ttk.Button(actions, text="Choose first file", style="Accent.TButton", command=self.choose_compare_first).pack(side="left")
+        ttk.Button(actions, text="Choose second file", command=self.choose_compare_second).pack(side="left", padx=8)
+        ttk.Button(actions, text="Compare files", style="Accent.TButton", command=self.run_compare).pack(side="left")
+        self.compare_first = None
+        self.compare_second = None
+        self.compare_first_label = ttk.Label(tab, text="First: not selected", style="Sub.TLabel")
+        self.compare_first_label.pack(anchor="w", pady=2)
+        self.compare_second_label = ttk.Label(tab, text="Second: not selected", style="Sub.TLabel")
+        self.compare_second_label.pack(anchor="w", pady=2)
+        self.compare_report = tk.Text(tab, bg="#090c12", fg="#d6e0ef", insertbackground="white", font=("Consolas", 9), relief="flat", padx=12, pady=10, wrap="none")
+        self.compare_report.pack(fill="both", expand=True, pady=(10, 0))
+        self.compare_report.insert("1.0", "Choose two files, then select Compare files. The comparison is read-only.")
+        self.compare_report.configure(state="disabled")
+
+    def choose_compare_first(self):
+        selected = filedialog.askopenfilename(title="Choose the first file to compare")
+        if selected:
+            self.compare_first = Path(selected)
+            self.compare_first_label.configure(text=f"First: {self.compare_first}")
+
+    def choose_compare_second(self):
+        selected = filedialog.askopenfilename(title="Choose the second file to compare")
+        if selected:
+            self.compare_second = Path(selected)
+            self.compare_second_label.configure(text=f"Second: {self.compare_second}")
+
+    def run_compare(self):
+        if self.compare_first is None or self.compare_second is None:
+            messagebox.showinfo("Save Compare", "Choose both files first.")
+            return
+        if not self.compare_first.is_file() or not self.compare_second.is_file():
+            messagebox.showerror("Save Compare", "One of the selected files can no longer be found.")
+            return
+        differences = []
+        total_differences = 0
+        offset = 0
+        try:
+            with self.compare_first.open("rb") as first, self.compare_second.open("rb") as second:
+                while True:
+                    block_a = first.read(65536)
+                    block_b = second.read(65536)
+                    if not block_a and not block_b:
+                        break
+                    shared = min(len(block_a), len(block_b))
+                    if block_a[:shared] != block_b[:shared]:
+                        for index in range(shared):
+                            if block_a[index] != block_b[index]:
+                                total_differences += 1
+                                if len(differences) < 200:
+                                    differences.append((offset + index, block_a[index], block_b[index]))
+                    if len(block_a) > shared:
+                        for index in range(shared, len(block_a)):
+                            total_differences += 1
+                            if len(differences) < 200:
+                                differences.append((offset + index, block_a[index], None))
+                    if len(block_b) > shared:
+                        for index in range(shared, len(block_b)):
+                            total_differences += 1
+                            if len(differences) < 200:
+                                differences.append((offset + index, None, block_b[index]))
+                    offset += max(len(block_a), len(block_b))
+            size_a = self.compare_first.stat().st_size
+            size_b = self.compare_second.stat().st_size
+            lines = [
+                "ENCRYPTED FILE COMPARISON (READ-ONLY)",
+                "====================================",
+                "",
+                f"First file:  {self.compare_first}",
+                f"Second file: {self.compare_second}",
+                f"First size:  {size_a:,} bytes",
+                f"Second size: {size_b:,} bytes",
+                f"Size change: {size_b - size_a:+,} bytes",
+                f"Different byte positions: {total_differences:,}",
+                "",
+                "DIFFERENCES (offsets are hexadecimal)",
+                "--------------------------------------",
+            ]
+            if total_differences == 0:
+                lines.append("The files are identical byte-for-byte.")
+            else:
+                lines.append("Offset       First   Second")
+                for position, value_a, value_b in differences:
+                    a_text = "--" if value_a is None else f"{value_a:02X}"
+                    b_text = "--" if value_b is None else f"{value_b:02X}"
+                    lines.append(f"0x{position:08X}   {a_text:>5}   {b_text:>6}")
+                if total_differences > len(differences):
+                    lines.extend(["", f"Showing first {len(differences)} differences of {total_differences:,} total."])
+            lines.extend(["", "Neither source file was modified. This comparison does not decrypt or validate PS5 save data."])
+            self.compare_report.configure(state="normal")
+            self.compare_report.delete("1.0", tk.END)
+            self.compare_report.insert("1.0", "\n".join(lines))
+            self.compare_report.configure(state="disabled")
+        except OSError as exc:
+            messagebox.showerror("Save Compare", f"Could not compare files: {exc}")
 
     def build_analyzer_tab(self):
         tab = self.analyzer_tab
